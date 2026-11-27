@@ -1,9 +1,9 @@
-import axios from "axios";
+import api from "./api";
 
-const API_URL = "http://localhost:3000/api/v1/productos";
+const API_URL = "/productos";
 
 export async function obtenerProductosAPI() {
-  const respuesta = await axios.get(API_URL);
+  const respuesta = await api.get(API_URL);
 
   return respuesta.data.map((producto) => ({
     ...producto,
