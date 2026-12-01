@@ -1,4 +1,3 @@
-
 import { useState } from "react";
 
 import {
@@ -10,6 +9,11 @@ import {
   useUsuario
 } from "../context/UsuarioContext";
 
+import {
+  iniciarSesionAPI
+} from "../services/authService";
+
+
 function Login() {
 
   const navigate = useNavigate();
@@ -19,121 +23,130 @@ function Login() {
   const [correo, setCorreo] = useState("");
   const [contrasena, setContrasena] = useState("");
   const [errores, setErrores] = useState({});
+  const [cargando, setCargando] = useState(false);
 
-  function manejarSubmit(evento) {
+
+  async function manejarSubmit(evento) {
 
     evento.preventDefault();
+
+    if (cargando) {
+      return;
+    }
 
     const nuevosErrores = {};
 
     const correoLimpio =
       correo.trim().toLowerCase();
 
+
     // VALIDAR CORREO
+
     const formatoCorreo =
-      /^[a-zA-Z0-9._%+-]+@(duocuc\.cl|duoc\.cl|profesor\.duoc\.cl|gmail\.com)$/;
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     if (!formatoCorreo.test(correoLimpio)) {
+
       nuevosErrores.correo =
-        "Ingresa un correo Duoc o Gmail.";
+        "Ingresa un correo electrónico válido.";
+
     }
+
 
     // VALIDAR CONTRASEÑA
-    if (
-      contrasena.length < 4 ||
-      contrasena.length > 10
-    ) {
+
+    if (!contrasena) {
+
       nuevosErrores.contrasena =
-        "La contraseña debe tener entre 4 y 10 caracteres.";
+        "Debes ingresar tu contraseña.";
+
     }
+
 
     // COMPROBAR ERRORES
+
     if (Object.keys(nuevosErrores).length > 0) {
+
       setErrores(nuevosErrores);
-      return;
-    }
-
-    // ACCESO DEL ADMINISTRADOR
-    if (
-      correoLimpio === "admin@gmail.com" &&
-      contrasena === "1234"
-    ) {
-
-      iniciarSesion({
-        correo: correoLimpio,
-        nombre: "Administrador",
-        rol: "Administrador"
-      });
-
-      setErrores({});
-
-      alert("Bienvenido, administrador.");
-
-      navigate("/admin");
 
       return;
+
     }
 
-    // RECUPERAR USUARIOS REGISTRADOS
-    // Mejorado para evitar errores con datos dañados
-    let usuariosGuardados = [];
+
+    setCargando(true);
+    setErrores({});
+
 
     try {
 
-      const datosGuardados = localStorage.getItem(
-        "usuariosGameZone"
-      );
+      // AUTENTICACIÓN CON EL BACKEND
 
-      const datos = datosGuardados
-        ? JSON.parse(datosGuardados)
-        : [];
+      const datosUsuario =
+        await iniciarSesionAPI(
+          correoLimpio,
+          contrasena
+        );
 
-      usuariosGuardados = Array.isArray(datos)
-        ? datos
-        : [];
 
-    } catch {
+      // GUARDAR USUARIO Y TOKEN JWT
 
-      usuariosGuardados = [];
+      iniciarSesion(datosUsuario);
+
+
+      // REDIRECCIÓN SEGÚN EL ROL
+
+      if (datosUsuario.rol === "admin") {
+
+        navigate("/admin", {
+          replace: true
+        });
+
+      } else {
+
+        navigate("/", {
+          replace: true
+        });
+
+      }
+
+
+    } catch (error) {
+
+      const estado =
+        error.response?.status;
+
+      if (estado === 401) {
+
+        setErrores({
+          general:
+            "Correo o contraseña incorrectos."
+        });
+
+      } else if (!error.response) {
+
+        setErrores({
+          general:
+            "No se pudo conectar con el servidor."
+        });
+
+      } else {
+
+        setErrores({
+          general:
+            "No fue posible iniciar sesión."
+        });
+
+      }
+
+    } finally {
+
+      setCargando(false);
 
     }
-
-    // BUSCAR USUARIO REGISTRADO
-    const usuarioEncontrado =
-      usuariosGuardados.find(
-        (usuario) =>
-          usuario &&
-          typeof usuario.correo === "string" &&
-          usuario.correo.toLowerCase() === correoLimpio &&
-          usuario.contrasena === contrasena
-      );
-
-    // CREDENCIALES INCORRECTAS
-    if (!usuarioEncontrado) {
-
-      setErrores({
-        general: "Correo o contraseña incorrectos."
-      });
-
-      return;
-    }
-
-    // INICIAR SESIÓN COMO CLIENTE
-    iniciarSesion({
-      correo: usuarioEncontrado.correo,
-      nombre: usuarioEncontrado.nombre,
-      rol: usuarioEncontrado.rol
-    });
-
-    setErrores({});
-
-    alert(
-      `Bienvenido, ${usuarioEncontrado.nombre}.`
-    );
-
-    navigate("/");
 
   }
+
 
   return (
 
@@ -153,6 +166,7 @@ function Login() {
           >
 
             {/* CORREO */}
+
             <div className="mb-3">
 
               <label
@@ -167,10 +181,14 @@ function Login() {
                 id="correo-login"
                 className="form-control"
                 maxLength="100"
+                autoComplete="username"
                 value={correo}
+                disabled={cargando}
                 onChange={(evento) => {
+
                   setCorreo(evento.target.value);
                   setErrores({});
+
                 }}
               />
 
@@ -180,7 +198,9 @@ function Login() {
 
             </div>
 
+
             {/* CONTRASEÑA */}
+
             <div className="mb-3">
 
               <label
@@ -194,12 +214,14 @@ function Login() {
                 type="password"
                 id="contrasena-login"
                 className="form-control"
-                minLength="4"
-                maxLength="10"
+                autoComplete="current-password"
                 value={contrasena}
+                disabled={cargando}
                 onChange={(evento) => {
+
                   setContrasena(evento.target.value);
                   setErrores({});
+
                 }}
               />
 
@@ -209,7 +231,9 @@ function Login() {
 
             </div>
 
+
             {/* MENSAJE DE ERROR */}
+
             {errores.general && (
 
               <div className="alert alert-danger">
@@ -218,17 +242,26 @@ function Login() {
 
             )}
 
+
             {/* BOTÓN INGRESAR */}
+
             <button
               type="submit"
               className="btn btn-warning w-100"
+              disabled={cargando}
             >
-              Ingresar
+
+              {cargando
+                ? "Iniciando sesión..."
+                : "Ingresar"}
+
             </button>
 
           </form>
 
+
           {/* ENLACE DE REGISTRO */}
+
           <p className="text-center mt-3">
 
             ¿No tienes una cuenta?{" "}
@@ -248,5 +281,6 @@ function Login() {
   );
 
 }
+
 
 export default Login;

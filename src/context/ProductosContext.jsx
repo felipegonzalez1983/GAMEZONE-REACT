@@ -6,44 +6,32 @@ import {
 } from "react";
 
 import {
-  productos as productosIniciales
-} from "../data/productos";
-
-import {
-  obtenerProductosAPI
+  obtenerProductosAPI,
+  agregarProductoAPI,
+  editarProductoAPI,
+  eliminarProductoAPI
 } from "../services/productosService";
 
 const ProductosContext = createContext();
 
 export function ProductosProvider({ children }) {
 
-  // Productos de GAMEZONE
-  const [productos, setProductos] = useState(() => {
-    const productosGuardados =
-      localStorage.getItem("productosGameZone");
-
-    if (!productosGuardados) {
-      return productosIniciales;
-    }
-
-    try {
-      return JSON.parse(productosGuardados);
-    } catch {
-      return productosIniciales;
-    }
-  });
-
-  // Estado de conexión con la API
+  // ESTADOS DE PRODUCTOS
+  const [productos, setProductos] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [errorAPI, setErrorAPI] = useState(null);
 
-  // CARGAR PRODUCTOS DESDE MONGODB ATLAS
+  // GET - CARGAR PRODUCTOS DESDE MONGODB
   useEffect(() => {
+
     let activo = true;
 
     async function cargarProductos() {
+
       try {
-        const productosMongoDB = await obtenerProductosAPI();
+
+        const productosMongoDB =
+          await obtenerProductosAPI();
 
         if (!activo) return;
 
@@ -51,26 +39,29 @@ export function ProductosProvider({ children }) {
         setErrorAPI(null);
 
         console.log(
-          "✅ Productos cargados desde MongoDB:",
+          "Productos cargados desde MongoDB:",
           productosMongoDB
         );
 
       } catch (error) {
+
         if (!activo) return;
 
         console.error(
-          "❌ Error al conectar con Express:",
+          "Error al conectar con Express:",
           error
         );
 
         setErrorAPI(
-          "No se pudieron cargar los productos desde MongoDB"
+          "No se pudieron cargar los productos"
         );
 
       } finally {
+
         if (activo) {
           setCargando(false);
         }
+
       }
     }
 
@@ -79,71 +70,123 @@ export function ProductosProvider({ children }) {
     return () => {
       activo = false;
     };
+
   }, []);
 
-  // GUARDAR PRODUCTOS LOCALMENTE
-  useEffect(() => {
-    if (cargando) return;
+  // POST - AGREGAR PRODUCTO
+  async function agregarProducto(nuevoProducto) {
 
-    localStorage.setItem(
-      "productosGameZone",
-      JSON.stringify(productos)
-    );
-  }, [productos, cargando]);
+    try {
 
-  // AGREGAR PRODUCTO
-  function agregarProducto(nuevoProducto) {
+      setErrorAPI(null);
 
-    const nuevoId =
-      productos.reduce((maximo, producto) => {
-        const idNumerico = Number(producto.id);
-        return Number.isFinite(idNumerico)
-          ? Math.max(maximo, idNumerico)
-          : maximo;
-      }, 0) + 1;
+      const productoCreado =
+        await agregarProductoAPI(nuevoProducto);
 
-    const productoCompleto = {
-      ...nuevoProducto,
-      id: nuevoId,
-      precio: Number(nuevoProducto.precio),
-      stock: Number(nuevoProducto.stock)
-    };
+      setProductos((productosActuales) => [
+        ...productosActuales,
+        productoCreado
+      ]);
 
-    setProductos((productosActuales) => [
-      ...productosActuales,
-      productoCompleto
-    ]);
+      return productoCreado;
+
+    } catch (error) {
+
+      console.error(
+        "Error al agregar producto:",
+        error
+      );
+
+      setErrorAPI(
+        error.response?.data?.mensaje ||
+        "No se pudo agregar el producto"
+      );
+
+      throw error;
+
+    }
   }
 
-  // EDITAR PRODUCTO
-  function editarProducto(idProducto, datosActualizados) {
+  // PUT - EDITAR PRODUCTO
+  async function editarProducto(
+    idProducto,
+    datosActualizados
+  ) {
 
-    setProductos((productosActuales) =>
-      productosActuales.map((producto) =>
-        String(producto.id) === String(idProducto)
-          ? {
-              ...producto,
-              ...datosActualizados,
-              precio: Number(datosActualizados.precio),
-              stock: Number(datosActualizados.stock)
-            }
-          : producto
-      )
-    );
+    try {
+
+      setErrorAPI(null);
+
+      const productoActualizado =
+        await editarProductoAPI(
+          idProducto,
+          datosActualizados
+        );
+
+      setProductos((productosActuales) =>
+        productosActuales.map((producto) =>
+          String(producto.id) === String(idProducto)
+            ? productoActualizado
+            : producto
+        )
+      );
+
+      return productoActualizado;
+
+    } catch (error) {
+
+      console.error(
+        "Error al editar producto:",
+        error
+      );
+
+      setErrorAPI(
+        error.response?.data?.mensaje ||
+        "No se pudo editar el producto"
+      );
+
+      throw error;
+
+    }
   }
 
-  // ELIMINAR PRODUCTO
-  function eliminarProducto(idProducto) {
+  // DELETE - ELIMINAR PRODUCTO
+  async function eliminarProducto(idProducto) {
 
-    setProductos((productosActuales) =>
-      productosActuales.filter(
-        (producto) =>
-          String(producto.id) !== String(idProducto)
-      )
-    );
+    try {
+
+      setErrorAPI(null);
+
+      await eliminarProductoAPI(idProducto);
+
+      setProductos((productosActuales) =>
+        productosActuales.filter(
+          (producto) =>
+            String(producto.id) !== String(idProducto)
+        )
+      );
+
+      return true;
+
+    } catch (error) {
+
+      console.error(
+        "Error al eliminar producto:",
+        error
+      );
+
+      setErrorAPI(
+        error.response?.data?.mensaje ||
+        "No se pudo eliminar el producto"
+      );
+
+      throw error;
+
+    }
   }
 
-  // DESCONTAR STOCK AL COMPRAR
+  // DESCONTAR STOCK LOCALMENTE
+  // Pendiente de integrar con el backend de compras
   function descontarStock(productosComprados) {
 
     setProductos((productosActuales) =>
@@ -160,12 +203,14 @@ export function ProductosProvider({ children }) {
         }
 
         const nuevoStock =
-          producto.stock - productoComprado.cantidad;
+          producto.stock -
+          productoComprado.cantidad;
 
         return {
           ...producto,
           stock: Math.max(0, nuevoStock)
         };
+
       })
     );
   }
