@@ -1,57 +1,86 @@
-
 import {
   describe,
   it,
   expect,
   vi,
-  beforeEach,
-  afterEach
+  beforeEach
 } from "vitest";
 
 import {
   render,
   screen,
-  fireEvent
+  fireEvent,
+  waitFor,
+  act
 } from "@testing-library/react";
 
 import { MemoryRouter } from "react-router-dom";
 
 import Login from "../src/pages/Login";
 
-// Simulamos el inicio de sesión
+// Funciones simuladas
 const mocks = vi.hoisted(() => ({
   iniciarSesion: vi.fn(),
+  iniciarSesionAPI: vi.fn(),
   navigate: vi.fn()
 }));
 
-// Simulamos el contexto de usuario
+// Simular contexto de usuario
 vi.mock("../src/context/UsuarioContext", () => ({
   useUsuario: () => ({
     iniciarSesion: mocks.iniciarSesion
   })
 }));
 
-// Simulamos la navegación
+// Simular servicio de autenticación
+vi.mock("../src/services/authService", () => ({
+  iniciarSesionAPI: mocks.iniciarSesionAPI
+}));
+
+// Simular navegación
 vi.mock("react-router-dom", async (importOriginal) => {
+
   const original = await importOriginal();
 
   return {
     ...original,
     useNavigate: () => mocks.navigate
   };
+
 });
 
-// Función para mostrar el Login
+// Datos simulados del administrador
+const administrador = {
+  email: "admin@gamezone.cl",
+  nombre: "Administrador",
+  apellido: "GameZone",
+  rol: "admin",
+  token: "token-simulado-admin"
+};
+
+// Datos simulados del cliente
+const cliente = {
+  email: "cliente@gamezone.cl",
+  nombre: "Cliente Prueba",
+  apellido: "GameZone",
+  rol: "cliente",
+  token: "token-simulado-cliente"
+};
+
+// Mostrar componente Login
 function mostrarLogin() {
-  render(
+
+  return render(
     <MemoryRouter>
       <Login />
     </MemoryRouter>
   );
+
 }
 
-// Función para escribir en el formulario
+// Completar formulario
 function llenarFormulario(correo, contrasena) {
+
   fireEvent.change(
     screen.getByLabelText("Correo electrónico"),
     {
@@ -65,31 +94,33 @@ function llenarFormulario(correo, contrasena) {
       target: { value: contrasena }
     }
   );
+
 }
 
-// Función para presionar Ingresar
+// Enviar formulario
 function enviarFormulario() {
+
   fireEvent.click(
     screen.getByRole("button", {
       name: "Ingresar"
     })
   );
+
 }
 
-describe("Pruebas del Login Game Zone", () => {
+describe("Pruebas del Login GameZone", () => {
 
   beforeEach(() => {
-    localStorage.clear();
-    vi.clearAllMocks();
-    vi.stubGlobal("alert", vi.fn());
-  });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.resetAllMocks();
+
   });
 
   // PRUEBA 1
   it("muestra los campos del formulario", () => {
+
     mostrarLogin();
 
     expect(
@@ -105,113 +136,333 @@ describe("Pruebas del Login Game Zone", () => {
         name: "Ingresar"
       })
     ).toBeInTheDocument();
+
   });
 
   // PRUEBA 2
   it("permite escribir correo y contraseña", () => {
+
     mostrarLogin();
 
-    llenarFormulario("cliente@gmail.com", "12345");
+    llenarFormulario(
+      "cliente@gamezone.cl",
+      "clavePrueba123"
+    );
 
     expect(
       screen.getByLabelText("Correo electrónico")
-    ).toHaveValue("cliente@gmail.com");
+    ).toHaveValue("cliente@gamezone.cl");
 
     expect(
       screen.getByLabelText("Contraseña")
-    ).toHaveValue("12345");
+    ).toHaveValue("clavePrueba123");
+
   });
 
   // PRUEBA 3
   it("rechaza un correo incorrecto", () => {
+
     mostrarLogin();
 
-    llenarFormulario("correo-invalido", "12345");
-    enviarFormulario();
+    llenarFormulario(
+      "correo-invalido",
+      "clavePrueba123"
+    );
 
-    expect(
-      screen.getByText("Ingresa un correo Duoc o Gmail.")
-    ).toBeInTheDocument();
-
-    expect(mocks.iniciarSesion).not.toHaveBeenCalled();
-  });
-
-  // PRUEBA 4
-  it("rechaza contraseñas muy cortas", () => {
-    mostrarLogin();
-
-    llenarFormulario("cliente@gmail.com", "12");
     enviarFormulario();
 
     expect(
       screen.getByText(
-        "La contraseña debe tener entre 4 y 10 caracteres."
+        "Ingresa un correo electrónico válido."
       )
     ).toBeInTheDocument();
 
-    expect(mocks.iniciarSesion).not.toHaveBeenCalled();
+    expect(
+      mocks.iniciarSesionAPI
+    ).not.toHaveBeenCalled();
+
   });
 
-  // PRUEBA 5
-  it("muestra error con datos incorrectos", () => {
+  // PRUEBA 4
+  it("rechaza una contraseña vacía", () => {
+
     mostrarLogin();
 
-    llenarFormulario("cliente@gmail.com", "12345");
+    llenarFormulario(
+      "cliente@gamezone.cl",
+      ""
+    );
+
     enviarFormulario();
 
     expect(
-      screen.getByText("Correo o contraseña incorrectos.")
+      screen.getByText(
+        "Debes ingresar tu contraseña."
+      )
     ).toBeInTheDocument();
 
-    expect(mocks.iniciarSesion).not.toHaveBeenCalled();
+    expect(
+      mocks.iniciarSesionAPI
+    ).not.toHaveBeenCalled();
+
+  });
+
+  // PRUEBA 5
+  it("muestra error cuando las credenciales son incorrectas", async () => {
+
+    mocks.iniciarSesionAPI.mockRejectedValue({
+      response: {
+        status: 401
+      }
+    });
+
+    mostrarLogin();
+
+    llenarFormulario(
+      "cliente@gamezone.cl",
+      "claveIncorrecta"
+    );
+
+    enviarFormulario();
+
+    expect(
+      await screen.findByText(
+        "Correo o contraseña incorrectos."
+      )
+    ).toBeInTheDocument();
+
+    expect(
+      mocks.iniciarSesion
+    ).not.toHaveBeenCalled();
+
+    expect(
+      mocks.navigate
+    ).not.toHaveBeenCalled();
+
   });
 
   // PRUEBA 6
-  it("permite ingresar al administrador", () => {
+  it("permite ingresar al administrador", async () => {
+
+    mocks.iniciarSesionAPI.mockResolvedValue(
+      administrador
+    );
+
     mostrarLogin();
 
-    llenarFormulario("admin@gmail.com", "1234");
+    llenarFormulario(
+      "admin@gamezone.cl",
+      "clavePruebaAdmin123"
+    );
+
     enviarFormulario();
 
-    expect(mocks.iniciarSesion).toHaveBeenCalledWith({
-      correo: "admin@gmail.com",
-      nombre: "Administrador",
-      rol: "Administrador"
+    await waitFor(() => {
+
+      expect(
+        mocks.iniciarSesionAPI
+      ).toHaveBeenCalledWith(
+        "admin@gamezone.cl",
+        "clavePruebaAdmin123"
+      );
+
+      expect(
+        mocks.iniciarSesion
+      ).toHaveBeenCalledWith(administrador);
+
+      expect(
+        mocks.navigate
+      ).toHaveBeenCalledWith(
+        "/admin",
+        { replace: true }
+      );
+
     });
 
-    expect(mocks.navigate).toHaveBeenCalledWith(
-      "/admin"
-    );
   });
 
   // PRUEBA 7
-  it("permite ingresar a un cliente registrado", () => {
+  it("permite ingresar a un cliente registrado", async () => {
 
-    // Creamos un cliente de prueba
-    localStorage.setItem(
-      "usuariosGameZone",
-      JSON.stringify([
-        {
-          correo: "cliente@gmail.com",
-          contrasena: "12345",
-          nombre: "Cliente Prueba",
-          rol: "Cliente"
-        }
-      ])
+    mocks.iniciarSesionAPI.mockResolvedValue(
+      cliente
     );
 
     mostrarLogin();
 
-    llenarFormulario("cliente@gmail.com", "12345");
+    llenarFormulario(
+      "cliente@gamezone.cl",
+      "clavePrueba123"
+    );
+
     enviarFormulario();
 
-    expect(mocks.iniciarSesion).toHaveBeenCalledWith({
-      correo: "cliente@gmail.com",
-      nombre: "Cliente Prueba",
-      rol: "Cliente"
+    await waitFor(() => {
+
+      expect(
+        mocks.iniciarSesionAPI
+      ).toHaveBeenCalledWith(
+        "cliente@gamezone.cl",
+        "clavePrueba123"
+      );
+
+      expect(
+        mocks.iniciarSesion
+      ).toHaveBeenCalledWith(cliente);
+
+      expect(
+        mocks.navigate
+      ).toHaveBeenCalledWith(
+        "/",
+        { replace: true }
+      );
+
     });
 
-    expect(mocks.navigate).toHaveBeenCalledWith("/");
+  });
+
+  // PRUEBA 8
+  it("muestra error cuando el servidor no está disponible", async () => {
+
+    mocks.iniciarSesionAPI.mockRejectedValue(
+      new Error("Network Error")
+    );
+
+    mostrarLogin();
+
+    llenarFormulario(
+      "cliente@gamezone.cl",
+      "clavePrueba123"
+    );
+
+    enviarFormulario();
+
+    expect(
+      await screen.findByText(
+        "No se pudo conectar con el servidor."
+      )
+    ).toBeInTheDocument();
+
+    expect(
+      mocks.iniciarSesion
+    ).not.toHaveBeenCalled();
+
+    expect(
+      mocks.navigate
+    ).not.toHaveBeenCalled();
+
+  });
+
+  // PRUEBA 9
+  it("muestra error ante una respuesta HTTP 500", async () => {
+
+    mocks.iniciarSesionAPI.mockRejectedValue({
+      response: {
+        status: 500
+      }
+    });
+
+    mostrarLogin();
+
+    llenarFormulario(
+      "cliente@gamezone.cl",
+      "clavePrueba123"
+    );
+
+    enviarFormulario();
+
+    expect(
+      await screen.findByText(
+        "No fue posible iniciar sesión."
+      )
+    ).toBeInTheDocument();
+
+    expect(
+      mocks.iniciarSesion
+    ).not.toHaveBeenCalled();
+
+  });
+
+  // PRUEBA 10
+  it("deshabilita el formulario mientras inicia sesión", async () => {
+
+    let resolver;
+
+    mocks.iniciarSesionAPI.mockImplementation(
+      () => new Promise((resolve) => {
+        resolver = resolve;
+      })
+    );
+
+    mostrarLogin();
+
+    llenarFormulario(
+      "cliente@gamezone.cl",
+      "clavePrueba123"
+    );
+
+    enviarFormulario();
+
+    expect(
+      screen.getByRole("button", {
+        name: "Iniciando sesión..."
+      })
+    ).toBeDisabled();
+
+    expect(
+      screen.getByLabelText("Correo electrónico")
+    ).toBeDisabled();
+
+    expect(
+      screen.getByLabelText("Contraseña")
+    ).toBeDisabled();
+
+    await act(async () => {
+      resolver(cliente);
+    });
+
+    expect(
+      screen.getByRole("button", {
+        name: "Ingresar"
+      })
+    ).toBeEnabled();
+
+  });
+
+  // PRUEBA 11
+  it("normaliza el correo antes de enviarlo a la API", async () => {
+
+    mocks.iniciarSesionAPI.mockResolvedValue(
+      cliente
+    );
+
+    mostrarLogin();
+
+    llenarFormulario(
+      "  CLIENTE@GAMEZONE.CL  ",
+      "clavePrueba123"
+    );
+
+    enviarFormulario();
+
+    await waitFor(() => {
+
+      expect(
+        mocks.iniciarSesionAPI
+      ).toHaveBeenCalledWith(
+        "cliente@gamezone.cl",
+        "clavePrueba123"
+      );
+
+      expect(
+        mocks.navigate
+      ).toHaveBeenCalledWith(
+        "/",
+        { replace: true }
+      );
+
+    });
+
   });
 
 });

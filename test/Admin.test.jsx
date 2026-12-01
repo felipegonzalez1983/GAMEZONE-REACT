@@ -1,4 +1,3 @@
-
 import {
   describe,
   it,
@@ -17,73 +16,85 @@ import {
 import { MemoryRouter } from "react-router-dom";
 import Admin from "../src/pages/Admin";
 
-// Datos simulados para las pruebas
+// Datos y funciones simuladas
 const mocks = vi.hoisted(() => ({
   usuario: null,
   productos: [],
+  cargando: false,
+  errorAPI: null,
   agregarProducto: vi.fn(),
   editarProducto: vi.fn(),
   eliminarProducto: vi.fn()
 }));
 
-// Simulamos el usuario
+// Simular contexto de usuario
 vi.mock("../src/context/UsuarioContext", () => ({
   useUsuario: () => ({
     usuario: mocks.usuario
   })
 }));
 
-// Simulamos los productos
+// Simular contexto de productos
 vi.mock("../src/context/ProductosContext", () => ({
   useProductos: () => ({
     productos: mocks.productos,
+    cargando: mocks.cargando,
+    errorAPI: mocks.errorAPI,
     agregarProducto: mocks.agregarProducto,
     editarProducto: mocks.editarProducto,
     eliminarProducto: mocks.eliminarProducto
   })
 }));
 
-// Mostrar el panel de administración
+// Mostrar panel de administración
 function mostrarAdmin() {
-  render(
+
+  return render(
     <MemoryRouter>
       <Admin />
     </MemoryRouter>
   );
+
 }
 
-// Iniciar como administrador de prueba
+// Usuario administrador simulado
 function usarAdministrador() {
+
   mocks.usuario = {
     nombre: "Administrador",
-    correo: "admin@gmail.com",
+    correo: "admin@gamezone.cl",
     rol: "Administrador"
   };
+
 }
 
-// Abrir formulario de productos
+// Abrir formulario
 function abrirFormulario() {
+
   fireEvent.click(
     screen.getByRole("button", {
       name: "+ Agregar producto"
     })
   );
+
 }
 
-// Guardar un producto nuevo
+// Guardar formulario
 function guardarFormulario() {
+
   fireEvent.click(
     screen.getByRole("button", {
       name: "Agregar producto",
       exact: true
     })
   );
+
 }
 
-// Completar los datos del producto
+// Completar formulario
 function completarProducto() {
+
   const datos = {
-    Código: "TEST002",
     Nombre: "Control Gamer Pro",
     Categoría: "Accesorios",
     Plataforma: "PC",
@@ -94,44 +105,65 @@ function completarProducto() {
   };
 
   Object.entries(datos).forEach(([campo, valor]) => {
+
     fireEvent.change(
       screen.getByLabelText(campo),
-      { target: { value: valor } }
+      {
+        target: { value: valor }
+      }
     );
+
   });
+
 }
 
-describe("Pruebas del panel de administracion Game Zone", () => {
+describe("Pruebas del panel de administración GameZone", () => {
 
   beforeEach(() => {
-    vi.clearAllMocks();
+
+    vi.resetAllMocks();
 
     mocks.usuario = null;
+    mocks.cargando = false;
+    mocks.errorAPI = null;
 
     mocks.productos = [
       {
-        id: 1,
-        codigo: "TEST001",
+        id: "producto-001",
         nombre: "Control Gamer",
         categoria: "Accesorios",
         plataforma: "PC",
         precio: 15000,
         stock: 10,
         imagen: "/control.jpg",
-        descripcion: "Control para videojuegos"
+        descripcion: "Control para videojuegos",
+        activo: true
       }
     ];
 
-    vi.stubGlobal("alert", vi.fn());
+    mocks.agregarProducto.mockResolvedValue({
+      id: "producto-002"
+    });
+
+    mocks.editarProducto.mockResolvedValue({
+      id: "producto-001"
+    });
+
+    mocks.eliminarProducto.mockResolvedValue(true);
+
     vi.stubGlobal("confirm", vi.fn());
+
   });
 
   afterEach(() => {
+
     vi.unstubAllGlobals();
+
   });
 
   // PRUEBA 1
-  it("solicita iniciar sesion si no hay usuario", () => {
+  it("solicita iniciar sesión si no hay usuario", () => {
+
     mostrarAdmin();
 
     expect(
@@ -139,10 +171,18 @@ describe("Pruebas del panel de administracion Game Zone", () => {
         /Debes iniciar sesión como administrador/
       )
     ).toBeInTheDocument();
+
+    expect(
+      screen.queryByRole("button", {
+        name: "+ Agregar producto"
+      })
+    ).not.toBeInTheDocument();
+
   });
 
   // PRUEBA 2
   it("rechaza el acceso de un cliente", () => {
+
     mocks.usuario = {
       nombre: "Cliente",
       rol: "Cliente"
@@ -153,10 +193,18 @@ describe("Pruebas del panel de administracion Game Zone", () => {
     expect(
       screen.getByText("Acceso denegado")
     ).toBeInTheDocument();
+
+    expect(
+      screen.queryByRole("button", {
+        name: "+ Agregar producto"
+      })
+    ).not.toBeInTheDocument();
+
   });
 
   // PRUEBA 3
   it("permite ver el panel al administrador", () => {
+
     usarAdministrador();
     mostrarAdmin();
 
@@ -167,12 +215,20 @@ describe("Pruebas del panel de administracion Game Zone", () => {
     ).toBeInTheDocument();
 
     expect(
-      screen.getByText("Gestión de productos de Game Zone.")
+      screen.getByText(
+        "Gestión de productos de Game Zone."
+      )
     ).toBeInTheDocument();
+
+    expect(
+      screen.getByText("Control Gamer")
+    ).toBeInTheDocument();
+
   });
 
   // PRUEBA 4
   it("abre el formulario para agregar productos", () => {
+
     usarAdministrador();
     mostrarAdmin();
 
@@ -185,48 +241,84 @@ describe("Pruebas del panel de administracion Game Zone", () => {
     ).toBeInTheDocument();
 
     expect(
-      screen.getByLabelText("Código")
+      screen.getByLabelText("Nombre")
     ).toBeInTheDocument();
+
+    expect(
+      screen.getByLabelText("Precio")
+    ).toBeInTheDocument();
+
+    expect(
+      screen.getByLabelText("Stock")
+    ).toBeInTheDocument();
+
   });
 
   // PRUEBA 5
-  it("valida que el codigo sea obligatorio", () => {
+  it("rechaza un producto sin nombre", () => {
+
     usarAdministrador();
     mostrarAdmin();
 
     abrirFormulario();
-    guardarFormulario();
-
-    expect(
-      screen.getByText("El código es obligatorio.")
-    ).toBeInTheDocument();
-
-    expect(
-      mocks.agregarProducto
-    ).not.toHaveBeenCalled();
-  });
-
-  // PRUEBA 6
-  it("rechaza un precio invalido", () => {
-    usarAdministrador();
-    mostrarAdmin();
-
-    abrirFormulario();
+    completarProducto();
 
     fireEvent.change(
-      screen.getByLabelText("Precio"),
-      { target: { value: "0" } }
+      screen.getByLabelText("Nombre"),
+      {
+        target: { value: "" }
+      }
     );
 
     guardarFormulario();
 
     expect(
-      screen.getByText("Ingresa un precio válido.")
+      mocks.agregarProducto
+    ).not.toHaveBeenCalled();
+
+    expect(
+      screen.getByLabelText("Nombre")
+    ).toHaveValue("");
+
+    expect(
+      screen.getByRole("heading", {
+        name: "Agregar producto"
+      })
     ).toBeInTheDocument();
+
+  });
+
+  // PRUEBA 6
+  it("rechaza un precio inválido", () => {
+
+    usarAdministrador();
+    mostrarAdmin();
+
+    abrirFormulario();
+    completarProducto();
+
+    fireEvent.change(
+      screen.getByLabelText("Precio"),
+      {
+        target: { value: "0" }
+      }
+    );
+
+    guardarFormulario();
+
+    expect(
+      mocks.agregarProducto
+    ).not.toHaveBeenCalled();
+
+    expect(
+      screen.getByLabelText("Precio")
+    ).toHaveValue(0);
+
   });
 
   // PRUEBA 7
-  it("permite agregar un producto correcto", () => {
+  it("permite agregar un producto correcto", async () => {
+
     usarAdministrador();
     mostrarAdmin();
 
@@ -237,7 +329,6 @@ describe("Pruebas del panel de administracion Game Zone", () => {
     expect(
       mocks.agregarProducto
     ).toHaveBeenCalledWith({
-      codigo: "TEST002",
       nombre: "Control Gamer Pro",
       categoria: "Accesorios",
       plataforma: "PC",
@@ -247,13 +338,17 @@ describe("Pruebas del panel de administracion Game Zone", () => {
       descripcion: "Control gamer para PC"
     });
 
-    expect(window.alert).toHaveBeenCalledWith(
-      "Producto agregado correctamente."
-    );
+    expect(
+      await screen.findByText(
+        "Producto agregado correctamente."
+      )
+    ).toBeInTheDocument();
+
   });
 
   // PRUEBA 8
-  it("permite editar un producto", () => {
+  it("permite editar un producto", async () => {
+
     usarAdministrador();
     mostrarAdmin();
 
@@ -281,7 +376,7 @@ describe("Pruebas del panel de administracion Game Zone", () => {
     expect(
       mocks.editarProducto
     ).toHaveBeenCalledWith(
-      1,
+      "producto-001",
       expect.objectContaining({
         nombre: "Control Gamer Editado",
         precio: 15000,
@@ -289,13 +384,17 @@ describe("Pruebas del panel de administracion Game Zone", () => {
       })
     );
 
-    expect(window.alert).toHaveBeenCalledWith(
-      "Producto actualizado correctamente."
-    );
+    expect(
+      await screen.findByText(
+        "Producto actualizado correctamente."
+      )
+    ).toBeInTheDocument();
+
   });
 
   // PRUEBA 9
-  it("elimina un producto cuando confirma", () => {
+  it("elimina un producto cuando confirma", async () => {
+
     usarAdministrador();
     mostrarAdmin();
 
@@ -309,15 +408,19 @@ describe("Pruebas del panel de administracion Game Zone", () => {
 
     expect(
       mocks.eliminarProducto
-    ).toHaveBeenCalledWith(1);
+    ).toHaveBeenCalledWith("producto-001");
 
-    expect(window.alert).toHaveBeenCalledWith(
-      "Producto eliminado correctamente."
-    );
+    expect(
+      await screen.findByText(
+        "Producto eliminado correctamente."
+      )
+    ).toBeInTheDocument();
+
   });
 
   // PRUEBA 10
   it("no elimina un producto si cancela", () => {
+
     usarAdministrador();
     mostrarAdmin();
 
@@ -330,8 +433,13 @@ describe("Pruebas del panel de administracion Game Zone", () => {
     );
 
     expect(
+      window.confirm
+    ).toHaveBeenCalled();
+
+    expect(
       mocks.eliminarProducto
     ).not.toHaveBeenCalled();
+
   });
 
 });

@@ -1,166 +1,292 @@
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach
+} from "vitest";
 
-import { describe, it, expect, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import {
+  renderHook,
+  waitFor,
+  act
+} from "@testing-library/react";
 
 import {
   ProductosProvider,
   useProductos
 } from "../src/context/ProductosContext";
 
-// Componente auxiliar para probar el contexto real
-function ProductosPrueba() {
-  const {
-    productos,
-    agregarProducto,
-    editarProducto,
-    eliminarProducto,
-    descontarStock
-  } = useProductos();
+// Simular los servicios de la API REST
+const mocks = vi.hoisted(() => ({
+  obtenerProductosAPI: vi.fn(),
+  agregarProductoAPI: vi.fn(),
+  editarProductoAPI: vi.fn(),
+  eliminarProductoAPI: vi.fn()
+}));
 
-  const productoPrueba = {
-    codigo: "TEST001",
-    nombre: "Producto de prueba",
+vi.mock("../src/services/productosService", () => ({
+  obtenerProductosAPI: mocks.obtenerProductosAPI,
+  agregarProductoAPI: mocks.agregarProductoAPI,
+  editarProductoAPI: mocks.editarProductoAPI,
+  eliminarProductoAPI: mocks.eliminarProductoAPI
+}));
+
+// Productos iniciales simulados
+const productosIniciales = [
+  {
+    id: "producto-001",
+    nombre: "Control Gamer",
     categoria: "Accesorios",
-    plataforma: "PC",
+    plataforma: "PS5",
     precio: 15000,
     stock: 10,
+    imagen: "/control.jpg",
+    descripcion: "Control de prueba",
+    activo: true
+  },
+  {
+    id: "producto-002",
+    nombre: "Teclado Gamer",
+    categoria: "Accesorios",
+    plataforma: "PC",
+    precio: 25000,
+    stock: 8,
     imagen: "/teclado.jpg",
-    descripcion: "Producto para testing"
-  };
-
-  function agregar() {
-    agregarProducto(productoPrueba);
+    descripcion: "Teclado de prueba",
+    activo: true
   }
+];
 
-  function editar() {
-    editarProducto(1, {
-      ...productos[0],
+// Producto para probar la creación
+const productoNuevo = {
+  nombre: "Producto de prueba",
+  categoria: "Accesorios",
+  plataforma: "PC",
+  precio: 15000,
+  stock: 10,
+  imagen: "/teclado.jpg",
+  descripcion: "Producto para testing",
+  activo: true
+};
+
+// Función auxiliar para cargar el Context
+async function cargarContexto() {
+
+  const contexto = renderHook(
+    () => useProductos(),
+    { wrapper: ProductosProvider }
+  );
+
+  await waitFor(() => {
+
+    expect(
+      contexto.result.current.cargando
+    ).toBe(false);
+
+  });
+
+  return contexto;
+
+}
+
+describe("Pruebas de ProductosContext GameZone", () => {
+
+  beforeEach(() => {
+
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.resetAllMocks();
+
+    mocks.obtenerProductosAPI.mockResolvedValue(
+      productosIniciales.map(producto => ({
+        ...producto
+      }))
+    );
+
+  });
+
+  // PRUEBA 1 - GET
+  it("carga los productos desde la API REST", async () => {
+
+    const { result } = await cargarContexto();
+
+    expect(
+      mocks.obtenerProductosAPI
+    ).toHaveBeenCalledTimes(1);
+
+    expect(
+      result.current.productos
+    ).toEqual(productosIniciales);
+
+    expect(
+      result.current.productos
+    ).toHaveLength(2);
+
+    expect(
+      result.current.errorAPI
+    ).toBeNull();
+
+  });
+
+  // PRUEBA 2 - POST
+  it("agrega un producto nuevo mediante la API", async () => {
+
+    const productoCreado = {
+      ...productoNuevo,
+      id: "producto-003"
+    };
+
+    mocks.agregarProductoAPI.mockResolvedValue(
+      productoCreado
+    );
+
+    const { result } = await cargarContexto();
+
+    await act(async () => {
+
+      await result.current.agregarProducto(
+        productoNuevo
+      );
+
+    });
+
+    expect(
+      mocks.agregarProductoAPI
+    ).toHaveBeenCalledWith(productoNuevo);
+
+    expect(
+      result.current.productos
+    ).toHaveLength(3);
+
+    expect(
+      result.current.productos
+    ).toContainEqual(productoCreado);
+
+  });
+
+  // PRUEBA 3 - PUT
+  it("actualiza un producto mediante la API", async () => {
+
+    const datosActualizados = {
+      ...productosIniciales[0],
       nombre: "Producto editado",
       precio: 20000,
       stock: 15
+    };
+
+    mocks.editarProductoAPI.mockResolvedValue(
+      datosActualizados
+    );
+
+    const { result } = await cargarContexto();
+
+    await act(async () => {
+
+      await result.current.editarProducto(
+        "producto-001",
+        datosActualizados
+      );
+
     });
-  }
-
-  function eliminar() {
-    eliminarProducto(1);
-  }
-
-  function descontar() {
-    descontarStock([
-      { id: 1, cantidad: 2 }
-    ]);
-  }
-
-  return (
-    <div>
-      <p data-testid="cantidad">{productos.length}</p>
-
-      <p data-testid="primer-nombre">
-        {productos[0]?.nombre || "Sin productos"}
-      </p>
-
-      <p data-testid="primer-stock">
-        {productos[0]?.stock ?? 0}
-      </p>
-
-      <button onClick={agregar}>Agregar</button>
-      <button onClick={editar}>Editar</button>
-      <button onClick={eliminar}>Eliminar</button>
-      <button onClick={descontar}>Descontar</button>
-    </div>
-  );
-}
-
-function mostrarProductos() {
-  render(
-    <ProductosProvider>
-      <ProductosPrueba />
-    </ProductosProvider>
-  );
-}
-
-describe("Pruebas de ProductosContext Game Zone", () => {
-
-  beforeEach(() => {
-    localStorage.clear();
-  });
-
-  it("carga los productos iniciales", () => {
-    mostrarProductos();
 
     expect(
-      Number(screen.getByTestId("cantidad").textContent)
-    ).toBeGreaterThan(0);
-  });
-
-  it("agrega un producto nuevo", () => {
-    mostrarProductos();
-
-    const cantidadInicial = Number(
-      screen.getByTestId("cantidad").textContent
+      mocks.editarProductoAPI
+    ).toHaveBeenCalledWith(
+      "producto-001",
+      datosActualizados
     );
-
-    fireEvent.click(screen.getByText("Agregar"));
 
     expect(
-      Number(screen.getByTestId("cantidad").textContent)
-    ).toBe(cantidadInicial + 1);
-  });
-
-  it("edita el nombre de un producto", () => {
-    mostrarProductos();
-
-    fireEvent.click(screen.getByText("Editar"));
+      result.current.productos[0]
+    ).toEqual(datosActualizados);
 
     expect(
-      screen.getByTestId("primer-nombre")
-    ).toHaveTextContent("Producto editado");
+      result.current.productos
+    ).toHaveLength(2);
+
   });
 
-  it("elimina un producto", () => {
-    mostrarProductos();
+  // PRUEBA 4 - DELETE
+  it("elimina un producto mediante la API", async () => {
 
-    const cantidadInicial = Number(
-      screen.getByTestId("cantidad").textContent
-    );
+    mocks.eliminarProductoAPI.mockResolvedValue({
+      mensaje: "Producto eliminado correctamente"
+    });
 
-    fireEvent.click(screen.getByText("Eliminar"));
+    const { result } = await cargarContexto();
+
+    await act(async () => {
+
+      await result.current.eliminarProducto(
+        "producto-001"
+      );
+
+    });
 
     expect(
-      Number(screen.getByTestId("cantidad").textContent)
-    ).toBe(cantidadInicial - 1);
-  });
-
-  it("descuenta el stock después de una compra", () => {
-    mostrarProductos();
-
-    const stockInicial = Number(
-      screen.getByTestId("primer-stock").textContent
-    );
-
-    fireEvent.click(screen.getByText("Descontar"));
+      mocks.eliminarProductoAPI
+    ).toHaveBeenCalledWith("producto-001");
 
     expect(
-      Number(screen.getByTestId("primer-stock").textContent)
-    ).toBe(stockInicial - 2);
+      result.current.productos
+    ).toHaveLength(1);
+
+    expect(
+      result.current.productos.some(
+        producto => producto.id === "producto-001"
+      )
+    ).toBe(false);
+
   });
 
-  it("guarda productos en localStorage", () => {
-    mostrarProductos();
+  // PRUEBA 5 - STOCK LOCAL
+  it("descuenta el stock local después de una compra", async () => {
 
-    fireEvent.click(screen.getByText("Agregar"));
+    const { result } = await cargarContexto();
 
-    const guardados = JSON.parse(
-      localStorage.getItem("productosGameZone")
+    act(() => {
+
+      result.current.descontarStock([
+        {
+          id: "producto-001",
+          cantidad: 2
+        }
+      ]);
+
+    });
+
+    expect(
+      result.current.productos[0].stock
+    ).toBe(8);
+
+    expect(
+      result.current.productos[1].stock
+    ).toBe(8);
+
+  });
+
+  // PRUEBA 6 - ERROR DE CONEXIÓN
+  it("controla errores al cargar productos desde la API", async () => {
+
+    mocks.obtenerProductosAPI.mockRejectedValue(
+      new Error("Error de conexión simulado")
     );
 
-    expect(guardados).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          nombre: "Producto de prueba"
-        })
-      ])
-    );
+    const { result } = await cargarContexto();
+
+    expect(
+      result.current.productos
+    ).toEqual([]);
+
+    expect(
+      result.current.errorAPI
+    ).toBe("No se pudieron cargar los productos");
+
+    expect(
+      result.current.cargando
+    ).toBe(false);
+
   });
 
 });
